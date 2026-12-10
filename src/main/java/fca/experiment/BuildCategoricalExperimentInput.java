@@ -2,6 +2,7 @@ package fca.experiment;
 
 import fca.algorithm.bipartite.ObjectConceptBipartiteExporter;
 import fca.algorithm.concept.InClose3;
+import fca.algorithm.concept.InClose3Iceberg;
 import fca.algorithm.concept3c_ae.ICbo53C_ae;
 import fca.algorithm.concept3c_ae.PICbo53C_ae;
 import fca.algorithm.encoding.ConceptPositionEncoder;
@@ -70,7 +71,14 @@ public class BuildCategoricalExperimentInput {
         writeContext(outputDir.resolve(config.dataset + ".data.txt"), encoded.featureMatrix);
 
         Context context = File.readFile(outputDir.resolve(config.dataset + ".data.txt").toString());
-        ArrayList<Concept> positiveConcepts = buildPositiveLattice(context);
+        ArrayList<Concept> positiveConcepts;
+        if (config.minSupClassic > 1) {
+            positiveConcepts = buildIcebergPositiveLattice(context, config.minSupClassic);
+            System.out.println("Iceberg positive lattice (minSupClassic=" + config.minSupClassic
+                    + "): " + positiveConcepts.size() + " concepts");
+        } else {
+            positiveConcepts = buildPositiveLattice(context);
+        }
         ArrayList<AEConcept_id> negativeConcepts;
         if (config.minSupPos > 1 || config.minSupNeg > 1) {
             negativeConcepts = buildIcebergCoreNegativeLattice(context, config.minSupPos, config.minSupNeg);
@@ -312,6 +320,17 @@ public class BuildCategoricalExperimentInput {
         return new ArrayList<>(allConcepts);
     }
 
+    private static ArrayList<Concept> buildIcebergPositiveLattice(Context context, int minSupClassic) {
+        Concept initialConcept = new Concept();
+        initialConcept.setExtent(makeSet(context.getObjs_size()));
+        initialConcept.setIntent(get_objs_shared(context, initialConcept.getExtent()));
+
+        Queue<Concept> allConcepts = new LinkedList<>();
+        InClose3Iceberg.inClose3Iceberg_exe(
+                context, initialConcept, 1, new HashMap<>(), allConcepts, minSupClassic, new int[]{1});
+        return new ArrayList<>(allConcepts);
+    }
+
     /**
      * 冰山版核心负概念格：与 buildCoreNegativeLattice 语义一致（正负外延均非空），
      * 额外要求 |extent| >= minSupPos 且 |extent_n| >= minSupNeg（阈值为 1 时二者输出相同）。
@@ -465,6 +484,7 @@ public class BuildCategoricalExperimentInput {
             writer.write("  \"feature_columns\": " + encoded.featureNames.size() + ",\n");
             writer.write("  \"profile_bins\": " + config.profileBins + ",\n");
             writer.write("  \"skip_adjacency\": " + config.skipAdjacency + ",\n");
+            writer.write("  \"min_sup_classic\": " + config.minSupClassic + ",\n");
             writer.write("  \"min_sup_pos\": " + config.minSupPos + ",\n");
             writer.write("  \"min_sup_neg\": " + config.minSupNeg + ",\n");
             writer.write("  \"grading\": \"" + gradingLabel(config.grading) + "\",\n");
@@ -497,6 +517,7 @@ public class BuildCategoricalExperimentInput {
         private int aeSplitDepth = DEFAULT_AE_SPLIT_DEPTH;
         private int aeThreads = DEFAULT_AE_THREADS;
         private boolean skipAdjacency = false;
+        private int minSupClassic = 1;
         private int minSupPos = 1;
         private int minSupNeg = 1;
         private ConceptPositionEncoder.GradingMode grading = ConceptPositionEncoder.GradingMode.INTENT_SIZE;
@@ -527,6 +548,7 @@ public class BuildCategoricalExperimentInput {
             config.aeThreads = parseInt(values, "ae-threads", config.aeThreads);
             config.skipAdjacency = parseBoolean(values, "skip-adjacency",
                     parseBoolean(values, "skip", config.skipAdjacency));
+            config.minSupClassic = parseInt(values, "min-sup-classic", config.minSupClassic);
             config.minSupPos = parseInt(values, "min-sup-pos", config.minSupPos);
             config.minSupNeg = parseInt(values, "min-sup-neg", config.minSupNeg);
             config.grading = parseGrading(values, config.grading);
@@ -578,7 +600,7 @@ public class BuildCategoricalExperimentInput {
             System.out.println("  --input-dir /abs/path/to/raw_csv_folder \\");
             System.out.println("  --output-dir /abs/path/to/experiment_inputs \\");
             System.out.println("  [--label-column last|class|6] [--profile-bins 8] [--ae-split-depth 3] [--ae-threads 16] \\");
-            System.out.println("  [--skip-adjacency true|false] [--min-sup-pos 1] [--min-sup-neg 1] \\");
+            System.out.println("  [--skip-adjacency true|false] [--min-sup-classic 1] [--min-sup-pos 1] [--min-sup-neg 1] \\");
             System.out.println("  [--grading intent|dp]  (intent: O(C) 内涵基数分级, 默认; dp: 原 O(C^2) 最长链深度, 校验用)");
             System.exit(0);
         }
